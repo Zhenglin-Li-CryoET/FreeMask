@@ -67,7 +67,7 @@ def finish(field, sigma, extend, soft, limit=None):
         solid = ndi.distance_transform_edt(padded)[1:-1, 1:-1, 1:-1] > -extend
         extend = 0
     if not solid.any():
-        raise ValueError("掩膜为空，请调整范围、阈值或收缩量")
+        raise ValueError("Empty mask. Check selection, smoothing and erosion.")
     if extend or soft:
         distance = ndi.distance_transform_edt(~solid)
         if soft:
@@ -80,5 +80,5 @@ def finish(field, sigma, extend, soft, limit=None):
     if limit is not None:
         out[~limit] = 0
     if not out.any():
-        raise ValueError("严格裁剪后掩膜为空")
+        raise ValueError("Clipping removed the entire mask.")
     return out

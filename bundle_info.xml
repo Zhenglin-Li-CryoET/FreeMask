@@ -1,4 +1,4 @@
-<BundleInfo name="ChimeraX-FreeMask" version="0.1.0" package="chimerax.freemask"
+<BundleInfo name="ChimeraX-FreeMask" version="0.2.0" package="chimerax.freemask"
  minSessionVersion="1" maxSessionVersion="1">
  <Author>FreeMask contributors</Author>
  <Email/>
@@ -7,6 +7,7 @@
  <Description>Paint, threshold, deform and feather volumetric masks.</Description>
  <Categories><Category name="Volume data"/></Categories>
  <Dependencies>
+  <Dependency name="ChimeraX-Toolbar" version=">=1"/>
   <Dependency name="ChimeraX-Core" version="~=1.0"/>
   <Dependency name="ChimeraX-Map" version=">=1"/>
   <Dependency name="ChimeraX-MapData" version=">=1"/>
@@ -15,6 +16,22 @@
   <Dependency name="ChimeraX-Surface" version=">=1"/>
   <Dependency name="scipy" version=">=1.6"/>
  </Dependencies>
+ <DataFiles><DataDir>icons</DataDir></DataFiles>
+ <Providers manager="toolbar">
+  <Provider tab="FreeMask" section="Map" name="Panel" icon="Panel.svg" description="Open the FreeMask panel"/>
+  <Provider tab="FreeMask" section="Map" name="Load" icon="Load.svg" description="Load the selected reference map"/>
+  <Provider tab="FreeMask" section="Brush" name="Move" icon="Move.svg" description="Move the brush without painting"/>
+  <Provider tab="FreeMask" section="Brush" name="Paint" icon="Paint.svg" description="Add a stroke"/>
+  <Provider tab="FreeMask" section="Brush" name="Erase" icon="Erase.svg" description="Subtract a stroke"/>
+  <Provider tab="FreeMask" section="Brush" name="Center" icon="Center.svg" description="Return to map center"/>
+  <Provider tab="FreeMask" section="Brush" name="Stamp" icon="Stamp.svg" description="Apply one sphere"/>
+  <Provider tab="FreeMask" section="Brush" name="Undo" icon="Undo.svg" description="Undo one stroke"/>
+  <Provider tab="FreeMask" section="Surface" name="Build" icon="Build.svg" description="Rebuild surface from painted region"/>
+  <Provider tab="FreeMask" section="Surface" name="Mesh" icon="Mesh.svg" description="Toggle triangular mesh"/>
+  <Provider tab="FreeMask" section="Surface" name="Pull" icon="Pull.svg" description="Drag a local patch of the surface"/>
+  <Provider tab="FreeMask" section="Output" name="Create" icon="Create.svg" description="Create a new mask model"/>
+  <Provider tab="FreeMask" section="Output" name="Save" icon="Save.svg" description="Save the latest result as MRC"/>
+ </Providers>
  <Classifiers>
   <ChimeraXClassifier>Tool :: FreeMask :: Volume Data :: Paint and sculpt masks</ChimeraXClassifier>
  </Classifiers>

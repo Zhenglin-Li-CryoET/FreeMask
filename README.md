@@ -1,95 +1,82 @@
-# FreeMask
+# FreeMask for ChimeraX
 
-在 UCSF ChimeraX 桌面版中用三维球刷圈选范围，结合参考 map 的密度生成、雕刻并保存浮点 mask。支持正交网格，允许各轴采样间距不同。不会改写原图。
+[中文教程](README.zh-CN.md) · [Download v0.2.0 wheel](https://github.com/Zhenglin-Li-CryoET/FreeMask/raw/refs/heads/main/wheels/chimerax_freemask-0.2.0-py3-none-any.whl)
 
-## 安装与启动
+Paint a three-dimensional region with a spherical brush, keep or exclude density inside it, sculpt the surface and export a floating-point MRC mask. The reference map stays unchanged. FreeMask works on the full orthogonal grid, including grids with unequal voxel spacing.
 
-打开 UCSF ChimeraX 桌面版，选择下面一种安装方式。命令均在 **ChimeraX 窗口底部的命令行**中逐条运行。路径请换成本机实际路径，保留双引号。
+## Install or upgrade
 
-### 方式一 · 从 GitHub 源码安装
+Run commands in the **ChimeraX command line**. If upgrading from 0.1.0, save your masks, follow [Uninstall](#uninstall), restart ChimeraX and install 0.2.0.
 
-1. 在 [FreeMask 仓库](https://github.com/Zhenglin-Li-CryoET/FreeMask) 选择 **Code → Download ZIP** 并解压。也可以直接使用已有的本地仓库。
-2. 找到同时包含 `bundle_info.xml` 和 `src/` 的文件夹。源码下载包通常不含 `dist/`，无需另找 wheel。
-3. 运行与你的系统对应的命令。以下假设解压目录名为 `FreeMask-main`。
-
-| 系统 | ChimeraX 命令示例 |
-| --- | --- |
-| Windows | `devel install "C:/Users/YourName/Downloads/FreeMask-main"` |
-| macOS | `devel install "/Users/YourName/Downloads/FreeMask-main"` |
-| Linux | `devel install "/home/yourname/Downloads/FreeMask-main"` |
-
-### 方式二 · 使用已有的 wheel 安装包
-
-如果已拿到 `.whl` 文件，直接指定文件的完整路径，无需解压。下面以 0.1.0 为例。
+Download the wheel above. Replace the example path with your local file, keeping the quotes.
 
 ```text
-toolshed install "/path/to/chimerax_freemask-0.1.0-py3-none-any.whl"
+toolshed install "/path/to/chimerax_freemask-0.2.0-py3-none-any.whl"
 ```
 
-### 打开并确认安装
-
-安装完成后，如 ChimeraX 提示重启，请先重启。选择 **Tools → Volume Data → FreeMask**，或运行以下命令。
+Alternatively, download **Code → Download ZIP**, extract it and point the following command to the folder containing `bundle_info.xml` and `src/`.
 
 ```text
-ui tool show FreeMask
+devel install "/path/to/FreeMask-main"
 ```
 
-看到「参考 Map」「球形笔刷」和「生成独立 Mask」即表示面板已打开。插件依赖 ChimeraX 自带的 Map、Surface、MouseModes 等组件，以及 NumPy 和 SciPy ≥ 1.6。若启动失败，请打开 **Tools → General → Log** 查看报错，检查依赖是否在 ChimeraX 使用的 Python 环境中。
+On Windows use a path like `"C:/Users/YourName/Downloads/FreeMask-main"`. FreeMask uses the desktop ChimeraX toolbar, map, surface and UI components, NumPy and SciPy ≥ 1.6.
 
-## 快速上手
+Restart ChimeraX. Click **FreeMask → Panel** on the top toolbar. You can also use **Tools → Volume Data → FreeMask** or run `ui tool show FreeMask`.
 
-第一次可先用小图验证整个流程。打开 MRC，点击「刷新列表」，选中参考图并「载入」。将橙色球移到目标处，点击「盖章」，选择「整个绘制区」，再依次点击「生成可编辑表面」→「生成独立 Mask」→「保存上次结果」。文件名请以 `.mrc` 结尾。
+## First mask
 
-### 鼠标与笔刷
+1. Open an MRC map and adjust its contour in Volume Viewer. In **Panel**, click **Refresh**, select the reference map, then click **Load**. The initial threshold is the lowest displayed surface level, or zero if none is available.
+2. Select **Move**. Right-drag inside the 3D viewport to move the orange sphere relative to its current position. Hold **Shift before pressing the right button** and drag vertically for depth. Release before switching axes. Check **Center (Å)** to see the coordinates change.
+3. Set **Radius (Å)** and click **Stamp** once. Choose **Entire region** and click **Build surface**.
+4. Click **Create mask**. Hide FreeMask preview in the Models panel to inspect the new model. Click **Save last mask** and choose a new filename ending in `.mrc`.
 
-| 目标 | 操作 |
+## FreeMask toolbar
+
+| Section | Buttons and behavior |
 | --- | --- |
-| 移动球但不留下笔迹 | 选择「定位」，按住右键拖动 |
-| 沿视线前后移动 | 按住 Shift + 右键上下拖动。绘制、擦除和拉伸模式下也会同步编辑 |
-| 绘制多个分离区域 | 「绘制」拖出第一块，再切到「定位」移到下一处，切回「绘制」 |
-| 找回移出视野的球 | 点击「球回中心」，已画区域保留 |
-| 恢复原来的右键操作 | 取消勾选「启用右键拖动」 |
+| Map | **Panel** opens the settings. **Load** starts a new painting on the selected map. Reloading discards edits after confirmation. |
+| Brush | **Move** positions the sphere. **Paint** adds a stroke. **Erase** subtracts it. Switch back to Move between separate regions. |
+| Brush | **Center** returns to the grid center. **Stamp** adds one sphere or removes one in Erase mode. **Undo** restores a stroke in the current stage, up to ten depending on memory. |
+| Surface | **Build** applies the selection. **Mesh** toggles triangles. **Pull** deforms the voxel field locally. Place the sphere on the boundary and use short drags to push or pull. |
+| Output | **Create** computes an independent result. **Save** exports the most recently created result. Create again after any edits. |
 
-## 从绘制到导出
+### Selection and editing
 
-1. 打开 MRC，在 Volume Viewer 中调好等值面。刷新列表，选中参考图并点「载入」。初始阈值取当前最低表面等级。使用完整网格，不受当前裁剪显示影响。
-2. 橙色球从图中心开始。用「定位」右键拖动球，Shift + 右键上下拖动改变深度。可旋转视图后继续定位。球跟随拖动的相对位移，不会跳到鼠标所指的面。取消启用会归还原右键绑定并隐藏球。
-3. 设置半径（Å）。「绘制」时右键拖动可连续涂抹，「擦除」减去体积。切回定位可跳过空隙。「盖章」在当前位置加一个球，擦除模式下减一个球。撤销仅限当前阶段，最多 10 步，大图至少保留一步。
-4. 选择生成方式，点「生成可编辑表面」。例如要圈出包围密度的空腔，可先画覆盖空腔的大球，选「排除密度 ≥ 阈值」。低于阈值的噪声也会被视为空白，结果取决于阈值。保留模式使用 ≥，排除模式使用 <，两者都忽略非有限值。
-5. 勾选「显示三角网格」，定位球心到 0.5 等值面，切换「拉伸表面」并短距离拖动。球内的体素随位移平滑变形，球边缘影响降到零，ChimeraX 重新生成三角面。支持向外拉和向内推，不提供单个顶点选择。也能继续加减球。
-6. 设置后处理，点「生成独立 Mask」。每次都从编辑场重新计算并新建一个模型。可在模型面板隐藏 FreeMask preview 以看清结果。点「保存上次结果」选择 .mrc 文件，或用 `save ~/mask.mrc models #3`（改成实际结果编号）。如需保留当前编辑，先生成并保存再换图或关闭工具。
+- **Entire region** uses the painted shape alone.
+- **Keep density ≥ threshold** follows density inside a roughly painted region.
+- **Exclude density ≥ threshold** selects values below the threshold inside the region. Enable **Clip to original selection** to keep excluded voxels at zero even after expansion and feathering.
 
-**重新生成可编辑表面会从原始绘制区重新筛选，丢弃本阶段雕刻和撤销历史。**「返回绘制区」恢复筛选前的范围。改变阈值后需要重新生成。参考图和编辑预览请保持相对位置不变。
+**Build surface** always starts from the original painting. Rebuilding or selecting **Back to region** discards surface edits and clears undo history. Save any version you want to keep first. Changing the threshold in the panel requires rebuilding. Pull updates the 0.5 isosurface through local deformation and does not select individual mesh vertices.
 
-## 如何选择生成方式
+To make complementary masks, build and save Keep, then repeat with Exclude at the same threshold. Leave both surfaces unedited and set all three processing values to zero. Nonfinite density values are omitted from both.
 
-| 想得到的结果 | 生成方式 | 操作建议 |
+### Finishing parameters
+
+| Setting | Default | Effect |
 | --- | --- | --- |
-| 完全按手绘形状生成 | 整个绘制区 | 忽略参考图密度。要保留原始硬边，可将三个后处理参数都设为 0 |
-| 沿目标密度外形生成 | 保留密度 ≥ 阈值 | 先用大球包住目标，再用小球擦掉相邻结构所在的区域 |
-| 在绘制区内挖去高密度部分 | 排除密度 ≥ 阈值 | 若要求高密度体素始终为 0，勾选「严格限制在绘制区和密度条件内」 |
+| Smooth σ | 1 px | Gaussian smoothing followed by thresholding at 0.5. Large values may erase thin features. |
+| Extend | 0 px | Positive values expand, negative values shrink. |
+| Soft edge | 3 px | Half-cosine falloff outside the solid mask. Use zero for a hard edge. |
+| Clip to original selection | Off | Final clipping can truncate the soft edge or a pulled region. |
 
-例如，要比较同一区域内的密度和空白部分，先用「保留密度 ≥ 阈值」生成并保存第一份结果。保持阈值不变，改选「排除密度 ≥ 阈值」，重新生成可编辑表面，再生成独立 Mask，另存为不同文件。若希望两份结果在绘制区的有限密度体素上恰好互补，请勿额外雕刻，并将平滑、Extend 和 Soft edge 都设为 0。
+Processing uses voxels. At 2 Å per voxel, a 3 px edge spans 6 Å. On anisotropic grids the physical width varies by axis. The distance and cosine approach is inspired by RELION and has not been checked for numerical equivalence.
 
-## 后处理顺序
+### Troubleshooting
 
-默认值为平滑 σ = 1、Extend = 0、Soft edge = 3。笔刷半径用 Å，后处理用 px（体素）。例如各轴采样均为 2 Å/px 时，3 px 的软边宽度为 6 Å。各轴采样不同时，同样的 px 在不同方向对应的物理长度不同。
+- **Right drag does nothing** — load a map, select **Move**, check **Right drag · Shift for depth**, and drag inside the graphics view. Click **Center** if coordinates change but the sphere is offscreen. Uncheck Right drag to restore normal mouse handling. If needed, inspect **Tools → General → Log**.
+- **Empty mask** — test Entire region first. Lower the threshold for Keep or raise it for Exclude. Try less smoothing or erosion.
+- **Wrong result saved** — check the new model ID after Create. You can also run `save ~/mask.mrc models #3` with the actual result ID. MRC stores grid data. Temporary scene transforms are not saved.
+- **Slow processing** — full-resolution previews, undo copies and distance transforms can require several GB. Start with a small map.
 
+## Uninstall
 
-- 高斯平滑 σ 后按 0.5 二值化。σ 为 0 时跳过高斯滤波，过大的值可能消除细小结构。
-- Extend 为正时按欧氏距离扩张，为负时收缩。
-- Soft edge 在扩张边界外按半余弦从 1 降到 0。设为 0 输出硬边。三个参数均以体素为单位，按 RELION 的思路实现，未做逐体素一致性验证。
-- 勾选「严格限制」会在最后把原绘制范围和密度条件以外的结果置零。排除密度时建议勾选。这可能截断软边和拉伸区域。默认允许扩张及软边越过原选区。
+Save results and close FreeMask. Run the following command in ChimeraX, then restart it. This applies to both installation methods. Saved MRC files remain on disk.
 
-结果与参考图共享网格尺寸、原点、采样、网格旋转和显示位置。MRC 用于保存网格数据，不记录 ChimeraX 中的临时场景变换。大图的全分辨率网格、撤销和距离变换可能占用数 GB 内存，计算期间界面可能暂时停止响应。可先用小图试画。
+```text
+toolshed uninstall ChimeraX-FreeMask
+```
 
-## 常见问题
+## Tests
 
-- **参考图不在列表里？** 确认已在 ChimeraX 打开体数据，再点「刷新列表」。仅选择下拉项不会切换参考图，需点「载入」。重新载入会清空当前编辑，请先保存。
-- **提示选区为空？** 先用「整个绘制区」检查笔迹是否落在图内。保留密度时可尝试降低阈值，排除密度时可尝试提高阈值。
-- **改了平滑或软边却看不出变化？** 调参后需再次点击「生成独立 Mask」。隐藏预览和旧结果，查看状态栏所示的新模型。仅看 0.5 等值面无法判断完整的软边灰度分布。
-- **保存的是旧结果？** 「保存上次结果」写出最近一次生成的独立模型。继续雕刻后，请先重新生成独立 Mask 再保存。
-
-## 验证
-
-安装 NumPy 和 SciPy 后在仓库根目录运行 `python -m unittest discover -s tests -v`。这些测试覆盖体素算法。桌面验收还需在 ChimeraX 检查右键绑定及恢复、表面更新、多个结果独立性和 MRC 重新打开后的网格对齐。
+Run `python -m unittest discover -s tests -v` with NumPy and SciPy. Install PyQt6 to include the offscreen gesture tests. Those tests use a simulated camera. Full ChimeraX desktop interaction and MRC round-trip validation remain pending.

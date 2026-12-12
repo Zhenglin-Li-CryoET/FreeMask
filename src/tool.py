@@ -6,43 +6,10 @@ from chimerax.core.tools import ToolInstance
 from chimerax.geometry import translation
 from chimerax.map import Volume, volume_from_grid_data
 from chimerax.map_data import ArrayGridData
-from chimerax.mouse_modes import MouseMode
+from .drag import BrushDrag
 from chimerax.surface import sphere_geometry2
 from chimerax.ui import MainToolWindow
 from . import engine
-
-
-class Brush(MouseMode):
-    name = "FreeMask brush"
-
-    def __init__(self, tool):
-        super().__init__(tool.session)
-        self.tool = tool
-        self.active = False
-
-    def mouse_down(self, event):
-        super().mouse_down(event)
-        t = self.tool
-        self.active = t.ready()
-        if self.active and t.action.currentIndex():
-            t.snapshot()
-            t.move(t.center)
-
-    def mouse_drag(self, event):
-        t = self.tool
-        if not self.active or not t.ready():
-            return
-        dx, dy = self.mouse_motion(event)
-        view = self.session.main_view
-        pos = t.source.scene_position
-        scale = view.pixel_size(pos * t.center)
-        motion = (0, 0, dy) if event.shift_down() else (dx, -dy, 0)
-        vector = view.camera.position.transform_vector(np.multiply(scale, motion))
-        t.move(t.center + pos.inverse().transform_vector(vector))
-
-    def mouse_up(self, event):
-        super().mouse_up(event)
-        self.active = False
 
 
 class Cursor(Surface):
@@ -56,8 +23,7 @@ class FreeMask(ToolInstance):
         super().__init__(session, name)
         self.source = self.preview = self.cursor = self.result = None
         self.history = []
-        self.previous = {}
-        self.brush = Brush(self)
+        self.brush = BrushDrag(self)
         self.geometry = sphere_geometry2(1280)
         self.tool_window = MainToolWindow(self)
         form = QFormLayout(self.tool_window.ui_area)
@@ -78,34 +44,46 @@ class FreeMask(ToolInstance):
             form.addRow(title, widget)
             return widget
 
+        def section(title):
+            label = QLabel(f"<b>{title}</b>")
+            label.setContentsMargins(0, 8, 0, 0)
+            form.addRow(label)
+
+        section("1   Reference map")
         self.maps = QComboBox()
-        form.addRow("参考 Map", self.maps)
-        row(("刷新列表", self.refresh), ("载入", self.load))
-        self.enabled = QCheckBox("启用右键拖动 · Shift + 右键调深度")
+        form.addRow("Map", self.maps)
+        row(("Refresh", self.refresh), ("Load", self.load))
+        section("2   Brush")
+        self.coordinates = QLabel("Center: —")
+        form.addRow(self.coordinates)
+        self.enabled = QCheckBox("Right drag · Shift for depth")
+        self.enabled.setEnabled(False)
         self.enabled.toggled.connect(self.bind)
         form.addRow(self.enabled)
         self.action = QComboBox()
-        self.action.addItems(["定位", "绘制", "擦除", "拉伸表面"])
-        form.addRow("球形笔刷", self.action)
-        self.radius = number("半径 (Å)", 0.01, 100000, 10)
+        self.action.addItems(["Move", "Paint", "Erase", "Pull"])
+        form.addRow("Mode", self.action)
+        self.radius = number("Radius (Å)", 0.01, 100000, 10)
         self.radius.valueChanged.connect(self.show_cursor)
-        row(("球回中心", self.recenter), ("盖章", self.stamp), ("撤销", self.undo))
+        row(("Center", self.recenter), ("Stamp", self.stamp), ("Undo", self.undo))
+        section("3   Selection and surface")
         self.mode = QComboBox()
-        self.mode.addItems(["整个绘制区", "保留密度 ≥ 阈值", "排除密度 ≥ 阈值"])
-        form.addRow("生成方式", self.mode)
+        self.mode.addItems(["Entire region", "Keep density ≥ threshold", "Exclude density ≥ threshold"])
+        form.addRow("Selection", self.mode)
         self.level = QLineEdit("0")
-        form.addRow("密度阈值", self.level)
-        row(("生成可编辑表面", self.derive), ("返回绘制区", self.back))
-        self.mesh = QCheckBox("显示三角网格")
+        form.addRow("Threshold", self.level)
+        row(("Build surface", self.derive), ("Back to region", self.back))
+        self.mesh = QCheckBox("Show mesh")
         self.mesh.toggled.connect(self.style)
         form.addRow(self.mesh)
-        self.sigma = number("平滑 σ (px)", 0, 30, 1)
+        section("4   Finish and export")
+        self.sigma = number("Smooth σ (px)", 0, 30, 1)
         self.extend = number("Extend (px)", -1000, 1000, 0)
         self.soft = number("Soft edge (px)", 0, 1000, 3)
-        self.strict = QCheckBox("严格限制在绘制区和密度条件内")
+        self.strict = QCheckBox("Clip to original selection")
         form.addRow(self.strict)
-        row(("生成独立 Mask", self.output), ("保存上次结果", self.save_result))
-        self.status = QLabel("请载入参考 Map")
+        row(("Create mask", self.output), ("Save last mask", self.save_result))
+        self.status = QLabel("Load a reference map to start.")
         self.status.setWordWrap(True)
         form.addRow(self.status)
         self.refresh()
@@ -118,20 +96,39 @@ class FreeMask(ToolInstance):
         for v in self.sources:
             self.maps.addItem(f"#{v.id_string}  {v.name}")
 
+    def toolbar_action(self, name):
+        if name == "Panel":
+            return
+        if name == "Load":
+            self.load()
+            return
+        if name == "Save":
+            self.save_result()
+            return
+        if not self.ready():
+            return
+        index = self.action.findText(name)
+        if index >= 0:
+            self.action.setCurrentIndex(index)
+            self.enabled.setChecked(True)
+            self.show_cursor()
+        else:
+            commands = {"Center": self.recenter, "Stamp": self.stamp,
+                        "Undo": self.undo, "Build": self.derive,
+                        "Mesh": self.mesh.toggle, "Create": self.output}
+            commands[name]()
+
     def bind(self, active):
-        mm = self.session.ui.mouse_modes
-        for mods in ((), ("shift",)):
-            current = mm.mode("right", list(mods), exact=True)
-            if active:
-                self.previous[mods] = current
-                mm.bind_mouse_mode("right", list(mods), self.brush)
-            elif current is self.brush:
-                mm.bind_mouse_mode("right", list(mods), self.previous.get(mods))
+        window = self.session.ui.mouse_modes.graphics_window if active else None
+        if active and (not self.ready() or window is None):
+            self.enabled.setChecked(False)
+            return
+        self.brush.attach(window)
         self.show_cursor()
 
     def ready(self):
         if any(m is None or m.deleted for m in (self.source, self.preview, self.cursor)):
-            self.status.setText("请先载入 Map，或重新载入已关闭的模型")
+            self.status.setText("Load a map first or reload after closing a model.")
             return False
         return True
 
@@ -159,16 +156,16 @@ class FreeMask(ToolInstance):
     def load(self):
         i = self.maps.currentIndex()
         if i < 0 or self.sources[i].deleted:
-            self.status.setText("请打开 Map 并刷新列表")
+            self.status.setText("Open a map and click Refresh.")
             return
         source = self.sources[i]
         if not np.allclose(source.data.cell_angles, 90):
-            self.status.setText("当前只支持正交网格")
+            self.status.setText("Only orthogonal grids are supported.")
             return
         if self.source is not None:
             from Qt.QtWidgets import QMessageBox
             if QMessageBox.question(self.tool_window.ui_area, "FreeMask",
-                                    "重新载入将清空当前绘制和编辑，继续？") != QMessageBox.StandardButton.Yes:
+                                    "Discard current painting and edits and reload?") != QMessageBox.StandardButton.Yes:
                 return
         self.cleanup()
         self.source = source
@@ -183,6 +180,7 @@ class FreeMask(ToolInstance):
         self.level.setText(str(source.minimum_surface_level or 0))
         self.action.setCurrentIndex(0)
         self.recenter()
+        self.enabled.setEnabled(True)
         self.enabled.setChecked(True)
         self.style()
         self.changed()
@@ -200,6 +198,7 @@ class FreeMask(ToolInstance):
         self.cursor.set_geometry(self.radius.value() * vertices, normals, triangles)
         self.cursor.display = self.enabled.isChecked()
         self.cursor.position = self.source.scene_position * translation(self.center)
+        self.coordinates.setText("Center (Å): " + ", ".join(f"{v:.2f}" for v in self.center))
 
     def style(self, *_):
         if self.preview is not None and not self.preview.deleted:
@@ -208,8 +207,8 @@ class FreeMask(ToolInstance):
     def changed(self):
         self.preview.position = self.source.scene_position
         self.preview.data.values_changed()
-        stage = "绘制范围" if self.region is None else "编辑表面"
-        self.status.setText(f"#{self.source.id_string} · {stage} · 可撤销 {len(self.history)} 步")
+        stage = "Painting" if self.region is None else "Sculpting"
+        self.status.setText(f"#{self.source.id_string} · {stage} · Undo steps: {len(self.history)}")
 
     def snapshot(self):
         self.history.append(self.field.copy())
@@ -259,12 +258,12 @@ class FreeMask(ToolInstance):
             if not np.isfinite(level):
                 raise ValueError
         except ValueError:
-            self.status.setText("请输入有限的密度阈值")
+            self.status.setText("Enter a finite threshold.")
             return
         rule = (("all", "inside", "outside")[self.mode.currentIndex()], level)
         selected = self.selection(rule)
         if not selected.any():
-            self.status.setText("选区为空，请检查范围和阈值")
+            self.status.setText("Empty selection. Check the painted area and threshold.")
             return
         if self.region is None:
             self.region = self.field.copy()
@@ -285,11 +284,11 @@ class FreeMask(ToolInstance):
         if not self.ready():
             return
         if self.rule is None:
-            self.status.setText("请先生成可编辑表面")
+            self.status.setText("Click Build surface first.")
             return
         if self.rule[0] != ("all", "inside", "outside")[self.mode.currentIndex()] or (
                 self.rule[0] != "all" and self.level.text() != self.used_level):
-            self.status.setText("条件已变，请重新生成可编辑表面或还原条件")
+            self.status.setText("Selection changed. Rebuild the surface or restore the previous settings.")
             return
         limit = self.selection(self.rule) if self.strict.isChecked() else None
         try:
@@ -299,19 +298,19 @@ class FreeMask(ToolInstance):
             self.status.setText(str(error))
             return
         v = self.result = self.volume(result, "FreeMask")
-        self.status.setText(f"已生成 #{v.id_string} · save ~/mask.mrc models #{v.id_string}")
+        self.status.setText(f"Created #{v.id_string} · save ~/mask.mrc models #{v.id_string}")
 
     def save_result(self):
         if self.result is None or self.result.deleted:
-            self.status.setText("请先生成独立 Mask")
+            self.status.setText("Create a mask first.")
             return
         from Qt.QtWidgets import QFileDialog
         from chimerax.core.commands import run, StringArg
         path, _ = QFileDialog.getSaveFileName(self.tool_window.ui_area,
-                                               "保存 Mask", "mask.mrc", "MRC (*.mrc)")
+                                               "Save mask", "mask.mrc", "MRC (*.mrc)")
         if path:
             if not path.lower().endswith(".mrc"):
-                self.status.setText("请使用 .mrc 扩展名")
+                self.status.setText("Use the .mrc extension.")
                 return
             run(self.session, f"save {StringArg.unparse(path)} models #{self.result.id_string}")
-            self.status.setText(f"已保存 #{self.result.id_string} · {path}")
+            self.status.setText(f"Saved #{self.result.id_string} · {path}")
