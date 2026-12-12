@@ -1,4 +1,4 @@
-<BundleInfo name="ChimeraX-FreeMask" version="0.2.0" package="chimerax.freemask"
+<BundleInfo name="ChimeraX-FreeMask" version="0.3.0" package="chimerax.freemask"
  minSessionVersion="1" maxSessionVersion="1">
  <Author>FreeMask contributors</Author>
  <Email/>
@@ -29,8 +29,7 @@
   <Provider tab="FreeMask" section="Surface" name="Build" icon="Build.svg" description="Rebuild surface from painted region"/>
   <Provider tab="FreeMask" section="Surface" name="Mesh" icon="Mesh.svg" description="Toggle triangular mesh"/>
   <Provider tab="FreeMask" section="Surface" name="Pull" icon="Pull.svg" description="Drag a local patch of the surface"/>
-  <Provider tab="FreeMask" section="Output" name="Create" icon="Create.svg" description="Create a new mask model"/>
-  <Provider tab="FreeMask" section="Output" name="Save" icon="Save.svg" description="Save the latest result as MRC"/>
+  <Provider tab="FreeMask" section="Output" name="Save" icon="Save.svg" description="Save the live mask as MRC"/>
  </Providers>
  <Classifiers>
   <ChimeraXClassifier>Tool :: FreeMask :: Volume Data :: Paint and sculpt masks</ChimeraXClassifier>

@@ -58,6 +58,33 @@ class MaskTests(unittest.TestCase):
         self.assertTrue(mask.any())
         self.assertFalse(mask[~limit].any())
 
+    def test_lowpass_physical_spacing(self):
+        a = np.zeros((31, 31, 31), np.float32)
+        a[15, 15, 15] = 1
+        out = engine.finish(a, 0, 0, 0, lowpass=12, step=(1, 2, 3))
+        self.assertGreater(out[15, 15, 15], 0)
+        self.assertLess(out[15, 15, 15], 1)
+        self.assertAlmostEqual(out[15, 15, 18], out[16, 15, 15])
+        self.assertAlmostEqual(out[15, 16, 15], out[15, 15, 17])
+        np.testing.assert_array_equal(engine.finish(a, 0, 0, 0), a)
+
+    def test_clip_after_lowpass(self):
+        self.a[:, :, 10:] = 1
+        out = engine.finish(self.a, 0, 1, 2, self.a > 0, lowpass=10)
+        self.assertFalse(out[:, :, :10].any())
+        self.assertTrue(out[:, :, 10:].any())
+
+    def test_preview_matches_full_volume(self):
+        a = np.zeros((62, 66, 75), np.float32)
+        a[0:14, 17:30, 22:39] = 1
+        for extend in (-1, 2.5):
+            args = (a, 1, extend, 3, None, 7, (1, 2, 2))
+            box, data = engine.render(*args)
+            preview = np.zeros_like(a)
+            preview[box] = data
+            self.assertLess(data.size, a.size)
+            np.testing.assert_allclose(preview, engine.finish(*args), atol=1e-6)
+
     def test_empty(self):
         with self.assertRaises(ValueError):
             engine.finish(self.a, 0, 2, 3)

@@ -57,7 +57,13 @@ def select(region, density, threshold, mode):
     return chosen
 
 
-def finish(field, sigma, extend, soft, limit=None):
+def lowpass_sigma(resolution, step):
+    """Gaussian with half-amplitude at 1/resolution, in ZYX samples."""
+    width = resolution * np.sqrt(2 * np.log(2)) / (2 * np.pi)
+    return width / np.asarray(step, dtype=float)[::-1]
+
+
+def finish(field, sigma, extend, soft, limit=None, lowpass=0, step=(1, 1, 1)):
     """RELION-style distances in pixels, measured from foreground voxel centers."""
     if sigma:
         field = ndi.gaussian_filter(field.astype(np.float32), sigma, mode="constant")
@@ -77,8 +83,25 @@ def finish(field, sigma, extend, soft, limit=None):
             out = (distance <= extend).astype(np.float32)
     else:
         out = solid.astype(np.float32)
+    if lowpass > 0:
+        out = ndi.gaussian_filter(out, lowpass_sigma(lowpass, step), mode="constant")
     if limit is not None:
         out[~limit] = 0
     if not out.any():
         raise ValueError("Clipping removed the entire mask.")
     return out
+
+
+
+def render(field, sigma, extend, soft, limit, lowpass, step):
+    """Process a padded box, returning its location and full-resolution values."""
+    boxes = ndi.find_objects(field > 0, max_label=1)
+    if not boxes or boxes[0] is None:
+        raise ValueError("Empty selection. Paint a region or adjust the threshold.")
+    # Include both Gaussian kernels and the complete distance ramp.
+    margin = np.ceil(4 * sigma + max(extend, 0) + soft
+                     + 4 * lowpass_sigma(lowpass, step)).astype(int) + 2
+    box = tuple(slice(max(0, part.start - pad), min(size, part.stop + pad))
+                for part, pad, size in zip(boxes[0], margin, field.shape))
+    clip = None if limit is None else limit[box]
+    return box, finish(field[box], sigma, extend, soft, clip, lowpass, step)

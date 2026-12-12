@@ -1,4 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
+from Qt.QtCore import QTimer
 from Qt.QtWidgets import (QComboBox, QDoubleSpinBox, QCheckBox, QLabel,
                           QFormLayout, QPushButton, QHBoxLayout, QLineEdit)
 from chimerax.core.models import Surface
@@ -21,7 +24,14 @@ class FreeMask(ToolInstance):
 
     def __init__(self, session, name):
         super().__init__(session, name)
-        self.source = self.preview = self.cursor = self.result = None
+        self.source = self.preview = self.cursor = None
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.job = None
+        self.revision = 0
+        self.displayed_revision = None
+        self.timer = QTimer()
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.update_preview)
         self.history = []
         self.brush = BrushDrag(self)
         self.geometry = sphere_geometry2(1280)
@@ -76,13 +86,22 @@ class FreeMask(ToolInstance):
         self.mesh = QCheckBox("Show mesh")
         self.mesh.toggled.connect(self.style)
         form.addRow(self.mesh)
-        section("4   Finish and export")
+        section("4   Live preview and export")
         self.sigma = number("Smooth σ (px)", 0, 30, 1)
         self.extend = number("Extend (px)", -1000, 1000, 0)
         self.soft = number("Soft edge (px)", 0, 1000, 3)
+        self.lowpass = number("Low pass (Å)", 0, 1000, 0)
+        self.lowpass.setSpecialValueText("Off")
+        self.lowpass.setToolTip("Gaussian half-amplitude resolution. Larger values blur more.")
         self.strict = QCheckBox("Clip to original selection")
         form.addRow(self.strict)
-        row(("Create mask", self.output), ("Save last mask", self.save_result))
+        form.addRow(QLabel("Teal: 50% boundary   ·   Blue: 10% edge"))
+        row(("Save MRC…", self.save_result))
+        for control in (self.sigma, self.extend, self.soft, self.lowpass):
+            control.valueChanged.connect(self.changed)
+        self.strict.toggled.connect(self.changed)
+        self.mode.currentIndexChanged.connect(self.changed)
+        self.level.textChanged.connect(self.changed)
         self.status = QLabel("Load a reference map to start.")
         self.status.setWordWrap(True)
         form.addRow(self.status)
@@ -115,7 +134,7 @@ class FreeMask(ToolInstance):
         else:
             commands = {"Center": self.recenter, "Stamp": self.stamp,
                         "Undo": self.undo, "Build": self.derive,
-                        "Mesh": self.mesh.toggle, "Create": self.output}
+                        "Mesh": self.mesh.toggle}
             commands[name]()
 
     def bind(self, active):
@@ -133,15 +152,22 @@ class FreeMask(ToolInstance):
         return True
 
     def cleanup(self):
+        self.revision += 1
+        self.timer.stop()
+        if self.job is not None:
+            self.job.cancel()
+            self.job = None
         self.enabled.setChecked(False)
         models = [m for m in (self.preview, self.cursor) if m is not None and not m.deleted]
         if models:
             self.session.models.close(models)
         self.preview = self.cursor = self.source = None
+        self.field = self.buffer = self.region = None
         self.history.clear()
 
     def delete(self):
         self.cleanup()
+        self.worker.shutdown(wait=False)
         super().delete()
 
     def volume(self, array, name):
@@ -169,14 +195,15 @@ class FreeMask(ToolInstance):
                 return
         self.cleanup()
         self.source = source
-        self.result = None
         self.region = self.rule = None
         self.field = np.zeros(source.data.size[::-1], np.float32)
-        self.preview = self.volume(self.field, "FreeMask preview")
+        self.buffer = np.zeros_like(self.field)
+        self.preview = self.volume(self.buffer, "FreeMask preview")
         self.cursor = Cursor("FreeMask brush", self.session)
         self.cursor.color = (255, 168, 48, 90)
         self.cursor.pickable = False
         self.session.models.add([self.cursor])
+        self.mode.setCurrentIndex(0)
         self.level.setText(str(source.minimum_surface_level or 0))
         self.action.setCurrentIndex(0)
         self.recenter()
@@ -204,11 +231,87 @@ class FreeMask(ToolInstance):
         if self.preview is not None and not self.preview.deleted:
             self.preview.set_display_style("mesh" if self.mesh.isChecked() else "surface")
 
-    def changed(self):
-        self.preview.position = self.source.scene_position
-        self.preview.data.values_changed()
+    def changed(self, *_):
+        if self.source is None:
+            return
+        self.revision += 1
+        # Show brush motion without waiting for the distance transform.
+        if self.brush.last is not None:
+            self.preview.data.array = self.field
+            self.preview.data.values_changed()
+        self.status.setText("Updating preview…")
+        self.timer.start(90)
+
+    def current_rule(self):
+        mode = ("all", "inside", "outside")[self.mode.currentIndex()]
+        try:
+            level = 0 if mode == "all" else float(self.level.text())
+            if not np.isfinite(level):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Enter a finite threshold.") from None
+        return mode, level
+
+    def submit_preview(self):
+        rule = self.current_rule()
+        if self.rule is not None and self.rule != rule:
+            raise ValueError("Selection changed. Rebuild the surface or return to the region.")
+        if self.rule is None:
+            field = self.selection(rule)
+            limit = field if self.strict.isChecked() else None
+        else:
+            field = self.field.copy()
+            limit = self.selection(rule) if self.strict.isChecked() else None
+        # The worker only touches array snapshots. Qt and model access stay on the UI thread.
+        self.job_revision = self.revision
+        self.job = self.worker.submit(engine.render, field, self.sigma.value(),
+                                      self.extend.value(), self.soft.value(), limit,
+                                      self.lowpass.value(), tuple(self.source.data.step))
+
+    def update_preview(self, wait=False):
+        self.timer.stop()
+        if not self.ready():
+            return False
+        if self.displayed_revision == self.revision:
+            return True
+        try:
+            if self.job is not None and self.job_revision != self.revision:
+                if not wait and not self.job.done():
+                    self.timer.start(30)
+                    return False
+                self.job.cancel()
+                self.job = None
+            if self.job is None:
+                self.submit_preview()
+            if not wait and not self.job.done():
+                self.timer.start(30)
+                return False
+            job, self.job = self.job, None
+            box, data = job.result()
+        except (ValueError, MemoryError) as error:
+            self.preview.data.array = self.buffer
+            self.buffer.fill(0)
+            self.preview.data.values_changed()
+            self.status.setText(str(error) or "Insufficient memory for preview.")
+            return False
+
+        preview = self.preview
+        preview.position = self.source.scene_position
+        preview.data.array = self.buffer
+        self.buffer.fill(0)
+        preview.data.array[box] = data
+        preview.data.values_changed()
+        levels = [0.5]
+        colors = [(0.1, 0.85, 0.68, 0.65)]
+        if self.soft.value() or self.lowpass.value():
+            levels.append(0.1)
+            colors.append((0.24, 0.55, 1.0, 0.22))
+        preview.set_parameters(surface_levels=levels, surface_colors=colors)
+        self.style()
+        self.displayed_revision = self.revision
         stage = "Painting" if self.region is None else "Sculpting"
         self.status.setText(f"#{self.source.id_string} · {stage} · Undo steps: {len(self.history)}")
+        return True
 
     def snapshot(self):
         self.history.append(self.field.copy())
@@ -254,20 +357,16 @@ class FreeMask(ToolInstance):
         if not self.ready():
             return
         try:
-            level = float(self.level.text())
-            if not np.isfinite(level):
-                raise ValueError
-        except ValueError:
-            self.status.setText("Enter a finite threshold.")
+            rule = self.current_rule()
+        except ValueError as error:
+            self.status.setText(str(error))
             return
-        rule = (("all", "inside", "outside")[self.mode.currentIndex()], level)
         selected = self.selection(rule)
         if not selected.any():
             self.status.setText("Empty selection. Check the painted area and threshold.")
             return
         if self.region is None:
             self.region = self.field.copy()
-        self.used_level = self.level.text()
         self.rule = rule
         self.field[:] = selected
         self.history.clear()
@@ -280,37 +379,23 @@ class FreeMask(ToolInstance):
             self.history.clear()
             self.changed()
 
-    def output(self):
+    def save_result(self):
         if not self.ready():
             return
-        if self.rule is None:
-            self.status.setText("Click Build surface first.")
-            return
-        if self.rule[0] != ("all", "inside", "outside")[self.mode.currentIndex()] or (
-                self.rule[0] != "all" and self.level.text() != self.used_level):
-            self.status.setText("Selection changed. Rebuild the surface or restore the previous settings.")
-            return
-        limit = self.selection(self.rule) if self.strict.isChecked() else None
-        try:
-            result = engine.finish(self.field, self.sigma.value(), self.extend.value(),
-                                   self.soft.value(), limit)
-        except ValueError as error:
-            self.status.setText(str(error))
-            return
-        v = self.result = self.volume(result, "FreeMask")
-        self.status.setText(f"Created #{v.id_string} · save ~/mask.mrc models #{v.id_string}")
-
-    def save_result(self):
-        if self.result is None or self.result.deleted:
-            self.status.setText("Create a mask first.")
-            return
         from Qt.QtWidgets import QFileDialog
-        from chimerax.core.commands import run, StringArg
-        path, _ = QFileDialog.getSaveFileName(self.tool_window.ui_area,
-                                               "Save mask", "mask.mrc", "MRC (*.mrc)")
-        if path:
-            if not path.lower().endswith(".mrc"):
-                self.status.setText("Use the .mrc extension.")
-                return
-            run(self.session, f"save {StringArg.unparse(path)} models #{self.result.id_string}")
-            self.status.setText(f"Saved #{self.result.id_string} · {path}")
+        from chimerax.map.volume import save_map
+        dialog = QFileDialog(self.tool_window.ui_area, "Save FreeMask", "", "MRC (*.mrc)")
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setDefaultSuffix("mrc")
+        dialog.selectFile("mask.mrc")
+        if not dialog.exec():
+            return
+        path = dialog.selectedFiles()[0]
+        if not path.lower().endswith(".mrc"):
+            self.status.setText("Use the .mrc extension.")
+            return
+        if not self.update_preview(wait=True):
+            return
+        save_map(self.session, path, None, models=[self.preview], region="all",
+                 step=(1, 1, 1), mask_zone=False, value_type="float32")
+        self.status.setText(f"Saved {path}")
