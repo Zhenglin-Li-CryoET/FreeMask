@@ -1,0 +1,21 @@
+<BundleInfo name="ChimeraX-FreeMask" version="0.1.0" package="chimerax.freemask"
+ minSessionVersion="1" maxSessionVersion="1">
+ <Author>FreeMask contributors</Author>
+ <Email/>
+ <URL>https://github.com/Zhenglin-Li-CryoET/FreeMask</URL>
+ <Synopsis>Interactive 3D mask painting and sculpting</Synopsis>
+ <Description>Paint, threshold, deform and feather volumetric masks.</Description>
+ <Categories><Category name="Volume data"/></Categories>
+ <Dependencies>
+  <Dependency name="ChimeraX-Core" version="~=1.0"/>
+  <Dependency name="ChimeraX-Map" version=">=1"/>
+  <Dependency name="ChimeraX-MapData" version=">=1"/>
+  <Dependency name="ChimeraX-MouseModes" version=">=1"/>
+  <Dependency name="ChimeraX-UI" version=">=1"/>
+  <Dependency name="ChimeraX-Surface" version=">=1"/>
+  <Dependency name="scipy" version=">=1.6"/>
+ </Dependencies>
+ <Classifiers>
+  <ChimeraXClassifier>Tool :: FreeMask :: Volume Data :: Paint and sculpt masks</ChimeraXClassifier>
+ </Classifiers>
+</BundleInfo>
